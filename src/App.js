@@ -1,6 +1,81 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { Container, Button, Navbar, Nav } from 'react-bootstrap';
 import './App.css';
+
+// Practice hours in London time: Mon–Fri 9–5, closed 1–2 for lunch.
+function getOpeningStatus(now = new Date()) {
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Europe/London',
+    weekday: 'short',
+    hour: 'numeric',
+    minute: 'numeric',
+    hourCycle: 'h23',
+  }).formatToParts(now);
+  const part = type => parts.find(p => p.type === type).value;
+  const day = part('weekday');
+  const minutes = Number(part('hour')) * 60 + Number(part('minute'));
+  const isWeekday = !['Sat', 'Sun'].includes(day);
+
+  if (isWeekday && minutes >= 540 && minutes < 780) {
+    return { open: true, label: 'Open now · until 1pm' };
+  }
+  if (isWeekday && minutes >= 780 && minutes < 840) {
+    return { open: false, label: 'Closed for lunch · back at 2pm' };
+  }
+  if (isWeekday && minutes >= 840 && minutes < 1020) {
+    return { open: true, label: 'Open now · until 5pm' };
+  }
+  if (isWeekday && minutes < 540) {
+    return { open: false, label: 'Closed · opens 9am today' };
+  }
+  if (isWeekday && day !== 'Fri') {
+    return { open: false, label: 'Closed · opens 9am tomorrow' };
+  }
+  return { open: false, label: 'Closed · opens Monday 9am' };
+}
+
+function useOpeningStatus() {
+  const [status, setStatus] = useState(() => getOpeningStatus());
+  useEffect(() => {
+    const timer = setInterval(() => setStatus(getOpeningStatus()), 60000);
+    return () => clearInterval(timer);
+  }, []);
+  return status;
+}
+
+function useScrollReveal() {
+  useEffect(() => {
+    const reduceMotion = window.matchMedia?.(
+      '(prefers-reduced-motion: reduce)'
+    ).matches;
+    if (!('IntersectionObserver' in window) || reduceMotion) return undefined;
+
+    const targets = document.querySelectorAll('[data-reveal]');
+    document.documentElement.classList.add('reveal-ready');
+    const observer = new IntersectionObserver(
+      entries => {
+        entries.forEach(entry => {
+          if (entry.isIntersecting) {
+            entry.target.classList.add('is-revealed');
+            observer.unobserve(entry.target);
+          }
+        });
+      },
+      { rootMargin: '0px 0px -8% 0px' }
+    );
+    targets.forEach(target => observer.observe(target));
+    return () => observer.disconnect();
+  }, []);
+}
+
+function StatusPill({ status }) {
+  return (
+    <span className={`hours-status ${status.open ? 'is-open' : 'is-closed'}`}>
+      <span className="status-dot" aria-hidden="true" />
+      {status.label}
+    </span>
+  );
+}
 
 const phoneNumber = '020 7394 1593';
 const phoneLink = 'tel:02073941593';
@@ -10,6 +85,9 @@ const mapsLink =
   'https://www.google.com/maps/search/?api=1&query=The+Grange+Dental+Surgery+134+Grange+Road+London+SE1+3GF';
 
 function App() {
+  const openingStatus = useOpeningStatus();
+  useScrollReveal();
+
   return (
     <div className="App">
       <div className="topline">
@@ -65,6 +143,7 @@ function App() {
                 </a>
               </div>
               <div className="hero-note">
+                <StatusPill status={openingStatus} />
                 <p>
                   <strong>Appointments by phone</strong>
                   <br />
@@ -73,29 +152,55 @@ function App() {
               </div>
             </div>
             <div className="hero-visual">
+              <div className="street-sign" aria-hidden="true">
+                <span>Grange Road</span>
+                <em>SE1</em>
+              </div>
+              <div className="front-door" aria-hidden="true">
+                <span className="door-fanlight" />
+                <span className="door-body">
+                  <span className="door-panel" />
+                  <span className="door-panel" />
+                  <span className="door-number">134</span>
+                  <span className="door-panel" />
+                  <span className="door-panel" />
+                  <span className="door-knob" />
+                </span>
+                <span className="door-step" />
+              </div>
               <div className="address-plaque">
-                <p>Find us on Grange Road</p>
+                <p>Find us at</p>
                 <div className="address-mark">
                   <span>134</span>
                   <strong>Grange Road</strong>
                 </div>
-                <p className="address-district">Bermondsey · London</p>
-                <p className="address-postcode">SE1 3GF</p>
+                <p className="address-district">
+                  Bermondsey · London{' '}
+                  <span className="address-postcode">SE1 3GF</span>
+                </p>
                 <a href={mapsLink} target="_blank" rel="noopener noreferrer">
                   Get directions <span aria-hidden="true">↗</span>
                 </a>
               </div>
             </div>
           </Container>
-          <div className="hero-bottomline" aria-hidden="true" />
+          <div className="hero-bottomline" aria-hidden="true">
+            <span />
+            <span />
+            <span />
+            <span />
+          </div>
         </section>
 
         <section id="about" className="section about-section">
           <Container>
             <div className="section-heading">
-              <h2>Good dental care, rooted in the neighbourhood.</h2>
+              <h2>
+                Good dental care, rooted in the{' '}
+                <span className="marker">neighbourhood.</span>
+              </h2>
             </div>
-            <div className="about-layout">
+            <div className="about-layout" data-reveal>
               <div className="about-intro">
                 <p className="lead-copy">
                   The Grange Dental Surgery is a local practice on Grange Road,
@@ -153,6 +258,7 @@ function App() {
                       Closed weekends
                     </p>
                   </div>
+                  <StatusPill status={openingStatus} />
                 </div>
                 <p className="holiday-note">
                   Good Friday may affect these hours.
@@ -176,9 +282,14 @@ function App() {
             </div>
 
             <div className="pricing-grid">
-              <article className="pricing-card">
+              <article className="pricing-card band-1" data-reveal>
                 <div className="band-details">
-                  <h3>Band 1</h3>
+                  <h3>
+                    <span className="band-number" aria-hidden="true">
+                      1
+                    </span>
+                    Band 1
+                  </h3>
                   <p className="band-summary">Routine examination</p>
                   <p className="price">£27.90</p>
                 </div>
@@ -193,9 +304,17 @@ function App() {
                   <li>Minor denture or orthodontic adjustments</li>
                 </ul>
               </article>
-              <article className="pricing-card pricing-card-featured">
+              <article
+                className="pricing-card band-2 pricing-card-featured"
+                data-reveal
+              >
                 <div className="band-details">
-                  <h3>Band 2</h3>
+                  <h3>
+                    <span className="band-number" aria-hidden="true">
+                      2
+                    </span>
+                    Band 2
+                  </h3>
                   <p className="band-summary">Treatment beyond Band 1</p>
                   <p className="price">£76.60</p>
                 </div>
@@ -208,9 +327,14 @@ function App() {
                   <li>Extensive gum disease treatment</li>
                 </ul>
               </article>
-              <article className="pricing-card">
+              <article className="pricing-card band-3" data-reveal>
                 <div className="band-details">
-                  <h3>Band 3</h3>
+                  <h3>
+                    <span className="band-number" aria-hidden="true">
+                      3
+                    </span>
+                    Band 3
+                  </h3>
                   <p className="band-summary">Advanced treatment</p>
                   <p className="price">£332.10</p>
                 </div>
@@ -225,7 +349,7 @@ function App() {
               </article>
             </div>
 
-            <div className="urgent-care">
+            <div className="urgent-care" data-reveal>
               <div className="urgent-label">
                 <span>When you need care sooner</span>
               </div>
@@ -251,7 +375,7 @@ function App() {
               discuss costs, benefits and alternatives with you.
             </p>
 
-            <div className="treatment-notes">
+            <div className="treatment-notes" data-reveal>
               <article>
                 <h3>Gum treatment &amp; scaling</h3>
                 <p>
@@ -307,7 +431,7 @@ function App() {
                 Call: {phoneNumber}
               </Button>
             </div>
-            <div className="contact-details">
+            <div className="contact-details" data-reveal>
               <div>
                 <span>Find the practice</span>
                 <p>134 Grange Rd</p>
